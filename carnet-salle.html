@@ -35,11 +35,42 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px so
 .bk button,.bk label{flex:1;text-align:center;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px;text-transform:none;letter-spacing:0;margin:0;cursor:pointer}
 #st{font-size:13px;color:var(--mu)}
 #st.bad{color:var(--ac);font-weight:600}
+.bk .pri{background:var(--ac);color:var(--ac2);border-color:var(--ac);font-weight:600}
+.lnk{background:none;border:0;color:var(--mu);font:inherit;font-size:14px;text-decoration:underline;padding:8px 0 0;cursor:pointer}
+.sm{background:var(--bg);color:var(--tx);border:1px solid var(--bd);border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;flex:0 0 auto}
+.ah{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ah .hint{margin:2px 0 0}
+#acForm label{margin-top:10px}
+#acMsg.bad,#sy.bad{color:var(--ac);font-weight:600}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main>
 <h1>🏋️ Carnet de salle</h1>
+<div class="card" id="acct">
+  <div id="acOut">
+    <div class="ah"><div><div class="m" style="margin:0">☁️ Compte</div><div class="hint" id="acInfo">Non connecté : tes séries restent sur ce téléphone.</div></div>
+      <button type="button" class="sm" id="bOpen">Se connecter</button></div>
+    <form id="acForm" hidden>
+      <label for="em">Email</label><input id="em" type="email" autocomplete="email" required>
+      <label for="pw">Mot de passe</label><input id="pw" type="password" autocomplete="current-password" minlength="6" required>
+      <div class="bk"><button type="submit" class="pri" id="bIn">Se connecter</button><button type="button" id="bUp">Créer un compte</button></div>
+      <button type="button" class="lnk" id="bFg">Mot de passe oublié ?</button>
+      <div class="hint" id="acMsg"></div>
+    </form>
+  </div>
+  <div id="acIn" hidden>
+    <div class="ah"><div style="min-width:0"><div class="m" style="margin:0;overflow:hidden;text-overflow:ellipsis">☁️ <span id="acEm"></span></div><div class="hint" id="sy"></div></div>
+      <button type="button" class="sm" id="bOut">Déconnexion</button></div>
+  </div>
+  <form id="acRec" hidden>
+    <div class="m" style="margin-top:0">🔑 Nouveau mot de passe</div>
+    <input id="pw2" type="password" autocomplete="new-password" minlength="6" required placeholder="6 caractères minimum">
+    <div class="bk"><button type="submit" class="pri">Enregistrer</button></div>
+    <div class="hint" id="recMsg"></div>
+  </form>
+</div>
 <div class="card">
   <label for="mach">Machine</label>
   <input id="mach" list="ml" placeholder="Ex. Presse à cuisses" autocomplete="off">
@@ -65,6 +96,8 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px so
   </div>
 </div>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>window.supabase||document.write('<script src="https://unpkg.com/@supabase/supabase-js@2"><\/script>')</script>
 <script>
 var KEY="carnet-salle-v1",sets=[],tab=1,DB=null,lsOK=false;
 function $(i){return document.getElementById(i)}
@@ -132,13 +165,16 @@ function render(){
 $("add").onclick=function(){
   var m=$("mach").value.trim(),w=parseFloat($("w").value),r=parseInt($("r").value,10);
   if(!m||isNaN(w)||isNaN(r)||r<1){$("hint").textContent="Renseigne la machine, le poids et les répétitions.";return}
-  sets.push({id:Date.now(),date:today(),machine:m,weight:w,reps:r});save();render();hint();
+  var ns={id:Date.now(),date:today(),machine:m,weight:w,reps:r};
+  sets.push(ns);save();render();hint();
+  if(user){pend.add[ns.id]=ns;savePend();sync(true)}
   $("hint").textContent="Série ajoutée ✓ · "+m+" "+w+" kg × "+r};
 $("mach").oninput=hint;$("mach").onchange=prefill;
 document.addEventListener("click",function(e){
   var t=e.target;
   if(t.dataset.d){var i=$(t.dataset.d),v=parseFloat(i.value)||0;i.value=Math.max(0,v+parseFloat(t.dataset.v))}
-  if(t.dataset.del){if(t.dataset.arm===t.dataset.del){sets=sets.filter(function(s){return String(s.id)!==t.dataset.del});save();render()}else{t.dataset.arm=t.dataset.del;t.textContent="Supprimer ?";t.style.color="var(--ac)";setTimeout(function(){t.dataset.arm="";t.textContent="✕";t.style.color=""},2500)}}});
+  if(t.dataset.del){if(t.dataset.arm===t.dataset.del){var did=t.dataset.del;sets=sets.filter(function(s){return String(s.id)!==did});save();render();
+    if(user){delete pend.add[did];pend.del[did]=1;savePend();sync(true)}}else{t.dataset.arm=t.dataset.del;t.textContent="Supprimer ?";t.style.color="var(--ac)";setTimeout(function(){t.dataset.arm="";t.textContent="✕";t.style.color=""},2500)}}});
 [1,2,3].forEach(function(n){$("t"+n).onclick=function(){tab=n;[1,2,3].forEach(function(j){$("t"+j).className=j===n?"on":""});render()}});
 $("exp").onclick=function(){
   var b=new Blob([JSON.stringify({app:"carnet-salle",version:1,exported:new Date().toISOString(),sets:sets},null,1)],{type:"application/json"});
@@ -150,7 +186,105 @@ $("imp").onchange=function(){var f=this.files[0];if(!f)return;var rd=new FileRea
     $("st").textContent="✓ Import terminé : "+(sets.length-n)+" nouvelle(s) série(s) ajoutée(s), "+sets.length+" au total."}
     catch(e){$("st").className="bad";$("st").textContent="⚠️ Fichier non reconnu."}};
   rd.readAsText(f);this.value=""};
-render();status();
+/* --- Compte Supabase + synchronisation en ligne --- */
+var SB_URL="https://ouptfpivhaoflvbvknle.supabase.co",SB_KEY="sb_publishable_RpBUumosL7RKlCYUqAuaMg_EhzUbXJZ",TABLE="salle_sets";
+var QKEY="carnet-salle-pending",OKEY="carnet-salle-owner";
+var sb=null,user=null,pend={add:{},del:{}},syncState="",syncErr="",busy=false,again=false,byLogout=false;
+try{var pp=JSON.parse(localStorage.getItem(QKEY)||"null");if(pp&&pp.add&&pp.del)pend=pp}catch(e){}
+function savePend(){try{localStorage.setItem(QKEY,JSON.stringify(pend))}catch(e){}}
+function nPend(){return Object.keys(pend.add).length+Object.keys(pend.del).length}
+function owner(v){try{if(v===undefined)return localStorage.getItem(OKEY)||"";v?localStorage.setItem(OKEY,v):localStorage.removeItem(OKEY)}catch(e){return""}}
+function selfUrl(){return location.href.split("#")[0].split("?")[0]}
+function errMsg(e){var m=(e&&(e.message||e.error_description))||String(e||""),c=e&&e.code||"";
+  if(c==="invalid_credentials"||/invalid login/i.test(m))return"Email ou mot de passe incorrect.";
+  if(c==="email_not_confirmed"||/not confirmed/i.test(m))return"Confirme d’abord ton email (regarde tes mails, et les spams).";
+  if(c==="user_already_exists"||/already registered/i.test(m))return"Un compte existe déjà avec cet email : connecte-toi.";
+  if(c==="weak_password"||/password should/i.test(m))return"Mot de passe trop court (6 caractères minimum).";
+  if(c==="signup_disabled"||/signups not allowed/i.test(m))return"La création de compte est désactivée dans Supabase.";
+  if(/rate limit|too many/i.test(m))return"Trop d’essais d’affilée, réessaie dans quelques minutes.";
+  if(/relation .* does not exist|could not find the table/i.test(m))return"La table n’existe pas encore : lance le fichier salle.sql dans Supabase.";
+  if(/fetch|network|load failed/i.test(m))return"Impossible de joindre le serveur. Vérifie ta connexion.";
+  return m||"Erreur inconnue."}
+function acct(){
+  $("acOut").hidden=!!user;$("acIn").hidden=!user;
+  if(!sb)$("acInfo").textContent="Compte indisponible (pas de connexion ?) : tes séries restent sur ce téléphone.";
+  if(!user)return;
+  $("acEm").textContent=user.email||"Connecté";
+  var el=$("sy"),n=nPend();el.className="hint";
+  if(syncState==="busy")el.textContent="Synchronisation…";
+  else if(syncState==="ok"&&!n)el.textContent="✓ Sauvegardé en ligne · "+sets.length+" série"+(sets.length>1?"s":"");
+  else if(syncState==="err"){el.className="hint bad";el.textContent="⚠️ "+syncErr+(n?" ("+n+" en attente)":"")}
+  else el.textContent=n?"Hors ligne : "+n+" modification(s) envoyée(s) au retour du réseau.":"Connecté";}
+function toRow(s){return{user_id:user.id,id:s.id,date:s.date,machine:s.machine,weight:s.weight,reps:s.reps}}
+async function flush(){
+  var adds=Object.keys(pend.add).map(function(k){return pend.add[k]});
+  if(adds.length){var r=await sb.from(TABLE).upsert(adds.map(toRow),{onConflict:"user_id,id"});if(r.error)throw r.error;
+    adds.forEach(function(s){if(pend.add[s.id]===s)delete pend.add[s.id]});savePend()}
+  var dels=Object.keys(pend.del);
+  if(dels.length){var d=await sb.from(TABLE).delete().eq("user_id",user.id).in("id",dels.map(Number));if(d.error)throw d.error;
+    dels.forEach(function(k){delete pend.del[k]});savePend()}}
+async function pull(){
+  var all=[],from=0;
+  for(;;){var r=await sb.from(TABLE).select("id,date,machine,weight,reps").eq("user_id",user.id).order("id").range(from,from+999);
+    if(r.error)throw r.error;all=all.concat(r.data||[]);if(!r.data||r.data.length<1000)break;from+=1000}
+  sets=merge(all,Object.keys(pend.add).map(function(k){return pend.add[k]})).filter(function(s){return!pend.del[s.id]});
+  save();render();hint()}
+async function sync(pushOnly){
+  if(!sb||!user)return;if(busy){again=true;return}
+  busy=true;syncState="busy";acct();
+  try{await flush();if(!pushOnly)await pull();syncState="ok"}
+  catch(e){syncState="err";syncErr=errMsg(e)}
+  busy=false;acct();status();
+  if(again){again=false;sync(true)}}
+function setUser(u){
+  if(u&&(!user||user.id!==u.id)){
+    user=u;var o=owner();
+    if(o&&o!==u.id){sets=[];pend={add:{},del:{}};save()}           /* données d’un autre compte : on repart de zéro */
+    else if(!o){sets.forEach(function(s){pend.add[s.id]=s})}         /* séries faites sans compte : on les envoie dans le compte */
+    owner(u.id);savePend();acct();sync();return}
+  if(!u&&user){user=null;
+    if(byLogout){sets=[];pend={add:{},del:{}};savePend();owner("");save();render();hint();byLogout=false}
+    acct()}}
+function initSB(){
+  try{if(!window.supabase||!window.supabase.createClient)return acct();sb=window.supabase.createClient(SB_URL,SB_KEY)}catch(e){return acct()}
+  sb.auth.onAuthStateChange(function(ev,session){
+    if(ev==="PASSWORD_RECOVERY"){$("acRec").hidden=false;$("pw2").focus()}
+    var u=session&&session.user||null;setTimeout(function(){setUser(u)},0)});
+  acct()}
+function msg(t,bad){$("acMsg").textContent=t;$("acMsg").className=bad?"hint bad":"hint"}
+function busyBtns(on){["bIn","bUp","bFg"].forEach(function(i){$(i).disabled=on})}
+$("bOpen").onclick=function(){$("acForm").hidden=!$("acForm").hidden;if(!$("acForm").hidden)$("em").focus()};
+$("acForm").onsubmit=async function(e){e.preventDefault();if(!sb)return msg("Compte indisponible pour l’instant.",1);
+  busyBtns(true);msg("Connexion…");
+  try{var r=await sb.auth.signInWithPassword({email:$("em").value.trim(),password:$("pw").value});
+    if(r.error)msg(errMsg(r.error),1);else{msg("");$("pw").value="";$("acForm").hidden=true}}
+  catch(x){msg(errMsg(x),1)}busyBtns(false)};
+$("bUp").onclick=async function(){if(!sb)return msg("Compte indisponible pour l’instant.",1);
+  var em=$("em").value.trim(),pw=$("pw").value;
+  if(!em||pw.length<6)return msg("Mets ton email et un mot de passe de 6 caractères minimum.",1);
+  busyBtns(true);msg("Création du compte…");
+  try{var r=await sb.auth.signUp({email:em,password:pw,options:{emailRedirectTo:selfUrl()}});
+    if(r.error)msg(errMsg(r.error),1);
+    else if(r.data&&r.data.session){msg("");$("pw").value="";$("acForm").hidden=true}
+    else msg("Compte créé ✓ Clique sur le lien reçu par mail pour le confirmer (regarde aussi les spams), puis connecte-toi.")}
+  catch(x){msg(errMsg(x),1)}busyBtns(false)};
+$("bFg").onclick=async function(){if(!sb)return;var em=$("em").value.trim();
+  if(!em)return msg("Écris d’abord ton email au-dessus.",1);
+  busyBtns(true);
+  try{var r=await sb.auth.resetPasswordForEmail(em,{redirectTo:selfUrl()});
+    msg(r.error?errMsg(r.error):"Mail envoyé ✓ Ouvre le lien reçu pour choisir un nouveau mot de passe.",!!r.error)}
+  catch(x){msg(errMsg(x),1)}busyBtns(false)};
+$("acRec").onsubmit=async function(e){e.preventDefault();
+  try{var r=await sb.auth.updateUser({password:$("pw2").value});
+    if(r.error)$("recMsg").textContent=errMsg(r.error);else{$("acRec").hidden=true;$("pw2").value=""}}
+  catch(x){$("recMsg").textContent=errMsg(x)}};
+$("bOut").onclick=async function(){
+  if(nPend()){await sync(true);if(nPend()){syncState="err";syncErr="Des séries ne sont pas encore envoyées : reconnecte-toi à internet avant de te déconnecter.";acct();return}}
+  byLogout=true;try{await sb.auth.signOut()}catch(e){setUser(null)}
+  if(user)setUser(null)};
+window.addEventListener("online",function(){sync()});
+document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")sync()});
+render();status();initSB();
 </script>
 </body>
 </html>
