@@ -203,7 +203,7 @@ function errMsg(e){var m=(e&&(e.message||e.error_description))||String(e||""),c=
   if(c==="signup_disabled"||/signups not allowed/i.test(m))return"La création de compte est désactivée dans Supabase.";
   if(/rate limit|too many/i.test(m))return"Trop d’essais d’affilée, réessaie dans quelques minutes.";
   if(/relation .* does not exist|could not find the table/i.test(m))return"La table n’existe pas encore : lance le fichier salle.sql dans Supabase.";
-  if(/fetch|network|load failed/i.test(m))return"Impossible de joindre le serveur. Vérifie ta connexion.";
+  if(/fetch|network|load failed/i.test(m))return"Impossible de joindre le serveur Supabase. Ton projet est peut-être en pause : ouvre supabase.com/dashboard et clique sur « Restore project ». (détail : "+m+")";
   return m||"Erreur inconnue."}
 function acct(){
   $("acOut").hidden=!!user;$("acIn").hidden=!user;
