@@ -31,6 +31,10 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px so
 .s span b{font-size:18px}
 .s button{background:none;border:0;color:var(--mu);font-size:18px;padding:4px 8px}
 .empty{color:var(--mu);text-align:center;padding:24px 0}
+.bk{display:flex;gap:8px;margin-top:10px}
+.bk button,.bk label{flex:1;text-align:center;padding:11px;border-radius:12px;border:1px solid var(--bd);background:var(--bg);color:var(--tx);font:inherit;font-size:15px;text-transform:none;letter-spacing:0;margin:0;cursor:pointer}
+#st{font-size:13px;color:var(--mu)}
+#st.bad{color:var(--ac);font-weight:600}
 </style>
 </head>
 <body>
@@ -51,12 +55,36 @@ input{width:100%;font:inherit;color:var(--tx);background:var(--bg);border:1px so
 </div>
 <div class="tabs"><button id="t1" class="on" type="button">Aujourd’hui</button><button id="t2" type="button">Historique</button><button id="t3" type="button">Par machine</button></div>
 <div id="list"></div>
+<div class="card">
+  <div class="m" style="margin-top:0">💾 Sauvegarde</div>
+  <div id="st">Chargement…</div>
+  <div class="bk">
+    <button type="button" id="exp">Exporter</button>
+    <label for="imp">Importer</label>
+    <input id="imp" type="file" accept=".json,application/json" hidden>
+  </div>
+</div>
 </main>
 <script>
-var KEY="carnet-salle-v1",sets=[],tab=1;
-try{sets=JSON.parse(localStorage.getItem(KEY)||"[]")||[]}catch(e){sets=[]}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(sets))}catch(e){}}
+var KEY="carnet-salle-v1",sets=[],tab=1,DB=null,lsOK=false;
 function $(i){return document.getElementById(i)}
+/* --- Stockage : double copie (localStorage + IndexedDB) --- */
+function clean(a){return (Array.isArray(a)?a:[]).filter(function(s){return s&&s.id&&s.machine&&s.date&&!isNaN(+s.weight)&&!isNaN(+s.reps)}).map(function(s){return{id:+s.id,date:String(s.date),machine:String(s.machine),weight:+s.weight,reps:+s.reps}})}
+function merge(a,b){var m={};clean(a).concat(clean(b)).forEach(function(s){m[s.id]=s});return Object.keys(m).map(function(k){return m[k]}).sort(function(x,y){return x.id-y.id})}
+function readLS(){try{var v=localStorage.getItem(KEY);lsOK=true;return v?JSON.parse(v):[]}catch(e){lsOK=false;return[]}}
+function writeLS(){try{localStorage.setItem(KEY,JSON.stringify(sets));lsOK=localStorage.getItem(KEY)!==null;return lsOK}catch(e){lsOK=false;return false}}
+function openDB(cb){try{var q=indexedDB.open("carnet-salle",1);q.onupgradeneeded=function(){q.result.createObjectStore("kv")};q.onsuccess=function(){DB=q.result;cb()};q.onerror=function(){cb()};q.onblocked=function(){cb()}}catch(e){cb()}}
+function idbGet(cb){if(!DB)return cb([]);try{var r=DB.transaction("kv").objectStore("kv").get(KEY);r.onsuccess=function(){cb(r.result||[])};r.onerror=function(){cb([])}}catch(e){cb([])}}
+function idbPut(){if(!DB)return;try{DB.transaction("kv","readwrite").objectStore("kv").put(sets,KEY)}catch(e){}}
+function status(){var el=$("st");
+  if(!lsOK&&!DB){el.className="bad";el.textContent="⚠️ Ce navigateur n’enregistre pas (navigation privée ?). Ouvre la page dans Chrome normal, ou exporte avant de fermer.";return}
+  el.className="";el.textContent="✓ "+sets.length+" série"+(sets.length>1?"s":"")+" enregistrée"+(sets.length>1?"s":"")+" sur cet appareil. Exporte de temps en temps pour garder une copie."}
+function save(){writeLS();idbPut();status()}
+sets=clean(readLS());
+openDB(function(){idbGet(function(v){var n=sets.length;sets=merge(sets,v);if(sets.length!==n||!lsOK)writeLS();idbPut();render();status()})});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+window.addEventListener("pagehide",save);
+document.addEventListener("visibilitychange",function(){if(document.visibilityState==="hidden")save()});
 function today(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function nm(s){return s.trim().toLowerCase()}
@@ -112,7 +140,17 @@ document.addEventListener("click",function(e){
   if(t.dataset.d){var i=$(t.dataset.d),v=parseFloat(i.value)||0;i.value=Math.max(0,v+parseFloat(t.dataset.v))}
   if(t.dataset.del){if(t.dataset.arm===t.dataset.del){sets=sets.filter(function(s){return String(s.id)!==t.dataset.del});save();render()}else{t.dataset.arm=t.dataset.del;t.textContent="Supprimer ?";t.style.color="var(--ac)";setTimeout(function(){t.dataset.arm="";t.textContent="✕";t.style.color=""},2500)}}});
 [1,2,3].forEach(function(n){$("t"+n).onclick=function(){tab=n;[1,2,3].forEach(function(j){$("t"+j).className=j===n?"on":""});render()}});
-render();
+$("exp").onclick=function(){
+  var b=new Blob([JSON.stringify({app:"carnet-salle",version:1,exported:new Date().toISOString(),sets:sets},null,1)],{type:"application/json"});
+  var a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="carnet-salle-"+today()+".json";
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000)};
+$("imp").onchange=function(){var f=this.files[0];if(!f)return;var rd=new FileReader();
+  rd.onload=function(){try{var d=JSON.parse(rd.result),arr=clean(Array.isArray(d)?d:d.sets);
+    if(!arr.length)throw 0;var n=sets.length;sets=merge(sets,arr);save();render();
+    $("st").textContent="✓ Import terminé : "+(sets.length-n)+" nouvelle(s) série(s) ajoutée(s), "+sets.length+" au total."}
+    catch(e){$("st").className="bad";$("st").textContent="⚠️ Fichier non reconnu."}};
+  rd.readAsText(f);this.value=""};
+render();status();
 </script>
 </body>
 </html>
